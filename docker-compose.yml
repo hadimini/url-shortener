@@ -1,0 +1,67 @@
+services:
+  db:
+    image: postgres:13
+    env_file:
+      - .env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d url_shortener"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  fastapi:
+    build: ./fastapi_app
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./fastapi_app:/app
+    command: sh -c "alembic upgrade head && python -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload"
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8000/health" ]  # FastAPI
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  django:
+    build: ./django_app
+#    working_dir: /app
+    ports:
+      - "8001:8001"
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./django_app:/app
+    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8001"
+    healthcheck:
+      test: [ "CMD", "python", "manage.py", "check" ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  telegram-bot:
+    build: ./fastapi_app
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+      fastapi:
+        condition: service_started
+    volumes:
+      - ./fastapi_app:/app
+    command: python telegram_bot.py
+
+volumes:
+  postgres_data:
